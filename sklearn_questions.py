@@ -165,33 +165,17 @@ class MonthlySplit(BaseCrossValidator):
         self.time_col = time_col
 
     def get_n_splits(self, X, y=None, groups=None):
-        """Return the number of splitting iterations in the cross-validator.
-
-        Parameters
-        ----------
-        X : array-like of shape (n_samples, n_features)
-            Training data, where `n_samples` is the number of samples
-            and `n_features` is the number of features.
-        y : array-like of shape (n_samples,)
-            Always ignored, exists for compatibility.
-        groups : array-like of shape (n_samples,)
-            Always ignored, exists for compatibility.
-
-        Returns
-        -------
-        n_splits : int
-            The number of splits.
-        """
         if self.time_col == "index":
             dates = X.index
         else:
             dates = X[self.time_col]
 
-        if not isinstance(dates, pd.DatetimeIndex):
+        if not pd.api.types.is_datetime64_any_dtype(dates):
             raise ValueError("time_col must be datetime")
 
-        months = dates.to_period("M")
+        months = pd.to_datetime(dates).to_period("M")
         return months.nunique() - 1
+
 
     def split(self, X, y, groups=None):
         """Generate indices to split data into training and test set.
@@ -213,29 +197,23 @@ class MonthlySplit(BaseCrossValidator):
         idx_test : ndarray
             The testing set indices for that split.
         """
-        n_samples = X.shape[0]
-        indices = np.arange(n_samples)
-        # n_splits = self.get_n_splits(X, y, groups)
-
-        # Retrieve datetime series
         if self.time_col == "index":
             dates = X.index
         else:
             dates = X[self.time_col]
 
-        if not isinstance(dates, pd.DatetimeIndex):
+        if not pd.api.types.is_datetime64_any_dtype(dates):
             raise ValueError("time_col must be datetime")
 
+        dates = pd.to_datetime(dates)
         months = dates.to_period("M")
         unique_months = np.sort(months.unique())
-
-        indices = np.arange(len(X))
 
         for i in range(len(unique_months) - 1):
             train_month = unique_months[i]
             test_month = unique_months[i + 1]
 
-            idx_train = indices[months == train_month]
-            idx_test = indices[months == test_month]
+            idx_train = np.where(months == train_month)[0]
+            idx_test = np.where(months == test_month)[0]
 
             yield idx_train, idx_test
