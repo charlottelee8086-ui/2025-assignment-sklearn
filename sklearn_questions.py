@@ -65,25 +65,10 @@ from sklearn.utils.multiclass import check_classification_targets
 
 class KNearestNeighbors(ClassifierMixin, BaseEstimator):
     """KNearestNeighbors classifier."""
-
     def __init__(self, n_neighbors=1):  # noqa: D107
         self.n_neighbors = n_neighbors
 
     def fit(self, X, y):
-        """Fitting function.
-
-        Parameters
-        ----------
-        X : ndarray, shape (n_samples, n_features)
-            Data to train the model.
-        y : ndarray, shape (n_samples,)
-            Labels associated with the training data.
-
-        Returns
-        -------
-        self : instance of KNearestNeighbors
-            The current instance of the classifier
-        """
         X, y = validate_data(self, X=X, y=y)
         check_classification_targets(y)
         self.X_train_ = X
@@ -94,18 +79,6 @@ class KNearestNeighbors(ClassifierMixin, BaseEstimator):
         return self
 
     def predict(self, X):
-        """Predict function.
-
-        Parameters
-        ----------
-        X : ndarray, shape (n_test_samples, n_features)
-            Data to predict on.
-
-        Returns
-        -------
-        y : ndarray, shape (n_test_samples,)
-            Predicted class labels for each test data sample.
-        """
         check_is_fitted(self)
         X = validate_data(self, X=X, reset=False)
         distances = pairwise_distances(X, self.X_train_)
@@ -124,20 +97,6 @@ class KNearestNeighbors(ClassifierMixin, BaseEstimator):
         return y_pred
 
     def score(self, X, y):
-        """Calculate the score of the prediction.
-
-        Parameters
-        ----------
-        X : ndarray, shape (n_samples, n_features)
-            Data to score on.
-        y : ndarray, shape (n_samples,)
-            target values.
-
-        Returns
-        ----------
-        score : float
-            Accuracy of the model computed for the (X, y) pairs.
-        """
         check_is_fitted(self)
         X, y = validate_data(self, X=X, y=y, reset=False)
         y_pred = self.predict(X)
@@ -146,21 +105,6 @@ class KNearestNeighbors(ClassifierMixin, BaseEstimator):
 
 
 class MonthlySplit(BaseCrossValidator):
-    """CrossValidator based on monthly split.
-
-    Split data based on the given `time_col` (or default to index). Each split
-    corresponds to one month of data for the training and the next month of
-    data for the test.
-
-    Parameters
-    ----------
-    time_col : str, defaults to 'index'
-        Column of the input DataFrame that will be used to split the data. This
-        column should be of type datetime. If split is called with a DataFrame
-        for which this column is not a datetime, it will raise a ValueError.
-        To use the index as column just set `time_col` to `'index'`.
-    """
-
     def __init__(self, time_col="index"):  # noqa: D107
         self.time_col = time_col
 
@@ -170,50 +114,44 @@ class MonthlySplit(BaseCrossValidator):
         else:
             dates = X[self.time_col]
 
-        if not pd.api.types.is_datetime64_any_dtype(dates):
-            raise ValueError("time_col must be datetime")
+        if pd.api.types.is_numeric_dtype(dates):
+            raise ValueError("Error: Input data must be datetime...")
+        try:
+            dates = pd.Index(pd.to_datetime(dates))
+        except (ValueError, TypeError):
+            raise ValueError
 
-        months = pd.to_datetime(dates).to_period("M")
-        return months.nunique() - 1
-
+        dates = pd.to_datetime(dates)
+        unique_months = dates.to_period("M")
+        return max(0, unique_months.nunique() - 1)
 
     def split(self, X, y, groups=None):
-        """Generate indices to split data into training and test set.
+        n_samples = X.shape[0]
+        indices = np.arange(n_samples)
+        n_splits = self.get_n_splits(X, y, groups)
 
-        Parameters
-        ----------
-        X : array-like of shape (n_samples, n_features)
-            Training data, where `n_samples` is the number of samples
-            and `n_features` is the number of features.
-        y : array-like of shape (n_samples,)
-            Always ignored, exists for compatibility.
-        groups : array-like of shape (n_samples,)
-            Always ignored, exists for compatibility.
-
-        Yields
-        ------
-        idx_train : ndarray
-            The training set indices for that split.
-        idx_test : ndarray
-            The testing set indices for that split.
-        """
+        # Retrieve datetime series
         if self.time_col == "index":
             dates = X.index
         else:
             dates = X[self.time_col]
 
-        if not pd.api.types.is_datetime64_any_dtype(dates):
-            raise ValueError("time_col must be datetime")
+        if pd.api.types.is_numeric_dtype(dates):
+            raise ValueError("Error: Input data must be datetime...")
+        try:
+            dates = pd.Index(pd.to_datetime(dates))
+        except (ValueError, TypeError):
+            raise ValueError
 
-        dates = pd.to_datetime(dates)
-        months = dates.to_period("M")
-        unique_months = np.sort(months.unique())
+        periods = dates.to_period("M")
+        unique_months = np.sort(periods.unique())
 
-        for i in range(len(unique_months) - 1):
+        for i in range(n_splits):
+            idx_train = range(n_samples)
+            idx_test = range(n_samples)
             train_month = unique_months[i]
             test_month = unique_months[i + 1]
 
-            idx_train = np.where(months == train_month)[0]
-            idx_test = np.where(months == test_month)[0]
-
-            yield idx_train, idx_test
+            idx_train = indices[periods == train_month]
+            idx_test = indices[periods == test_month]
+            yield (idx_train, idx_test)
